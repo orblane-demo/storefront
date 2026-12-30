@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pino from "pino";
 import { z } from "zod";
+import { createMetricsServer, MetricsRegistry } from "./metrics.ts";
 
 const defaultCheckoutUrl =
   process.env.CHECKOUT_API_URL ?? "http://checkout-api.shop-live.svc.cluster.local:8081";
@@ -55,26 +56,44 @@ function renderHomePage(checkoutOk: boolean, recordedAt: string): string {
   ].join("\n");
 }
 
-export function createStorefrontServer(checkoutUrl: string = defaultCheckoutUrl): http.Server {
+function matchRoute(method: string | undefined, pathname: string): string {
+  if (method === "GET" && pathname === "/") return "/";
+  if (method === "GET" && pathname === "/healthz") return "/healthz";
+  if (method === "GET" && pathname === "/v1/storefront/status") return "/v1/storefront/status";
+  if (method === "POST" && pathname === "/orders") return "/orders";
+  return "unmatched";
+}
+
+export function createStorefrontServer(
+  checkoutUrl: string = defaultCheckoutUrl,
+  metrics: MetricsRegistry = new MetricsRegistry("storefront"),
+): http.Server {
   const target = checkoutUrl.replace(/\/+$/u, "");
 
   return http.createServer(async (req, res) => {
+    const started = performance.now();
+    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    const route = matchRoute(req.method, pathname);
+    res.on("finish", () => {
+      metrics.observe(req.method, route, res.statusCode, (performance.now() - started) / 1000);
+    });
+
     const now = new Date().toISOString();
 
-    if (req.method === "GET" && req.url === "/") {
+    if (route === "/") {
       const ok = await checkCheckout(target);
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(renderHomePage(ok, now));
       return;
     }
 
-    if (req.method === "GET" && req.url === "/healthz") {
+    if (route === "/healthz") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ service: "storefront", status: "ok", recordedAt: now }));
       return;
     }
 
-    if (req.method === "GET" && req.url === "/v1/storefront/status") {
+    if (route === "/v1/storefront/status") {
       const ok = await checkCheckout(target);
       res.writeHead(ok ? 200 : 502, { "content-type": "application/json" });
       res.end(
@@ -88,7 +107,7 @@ export function createStorefrontServer(checkoutUrl: string = defaultCheckoutUrl)
       return;
     }
 
-    if (req.method === "POST" && req.url === "/orders") {
+    if (route === "/orders") {
       let parsed: z.infer<typeof orderSchema>;
       try {
         const body = await readJsonBody(req);
@@ -143,7 +162,12 @@ export function createStorefrontServer(checkoutUrl: string = defaultCheckoutUrl)
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const port = Number(process.env.PORT ?? 8080);
-  createStorefrontServer().listen(port, () => {
+  const metricsPort = Number(process.env.METRICS_PORT ?? 9080);
+  const metrics = new MetricsRegistry("storefront", process.env.RELEASE);
+  createStorefrontServer(defaultCheckoutUrl, metrics).listen(port, () => {
     logger.info({ port }, "storefront listening");
+  });
+  createMetricsServer(metrics).listen(metricsPort, () => {
+    logger.info({ metricsPort }, "storefront metrics listening");
   });
 }

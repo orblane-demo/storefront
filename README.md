@@ -19,3 +19,8 @@ curl -sS -X POST http://127.0.0.1:8080/orders \
   -H 'content-type: application/json' \
   -d '{"sku":"demo-widget-1","quantity":2}'
 ```
+
+## Metrics
+
+Prometheus text metrics are served on a separate private port (`METRICS_PORT`, default `9080`) at `GET /metrics`.
+It exports `shop_http_requests_total` (by fixed route pattern and status class), `shop_http_request_duration_seconds` histogram buckets, and `shop_build_info` (using `RELEASE`, default `dev`), with no raw paths or order identifiers.

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
 import test from "node:test";
+import { createMetricsServer, MetricsRegistry } from "./metrics.ts";
 import { createStorefrontServer } from "./server.ts";
 
-test("storefront serves HTML /, /healthz, /v1/storefront/status, and POST /orders", async () => {
+test("storefront serves HTML /, /healthz, /v1/storefront/status, POST /orders, and private /metrics", async () => {
   const received: unknown[] = [];
   const fakeCheckout = http.createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/healthz") {
@@ -33,12 +34,18 @@ test("storefront serves HTML /, /healthz, /v1/storefront/status, and POST /order
   const cAddr = fakeCheckout.address();
   assert.ok(cAddr && typeof cAddr !== "string");
 
-  const storefront = createStorefrontServer(`http://127.0.0.1:${cAddr.port}`);
+  const metrics = new MetricsRegistry("storefront", "sha-test123");
+  const storefront = createStorefrontServer(`http://127.0.0.1:${cAddr.port}`, metrics);
+  const metricsServer = createMetricsServer(metrics);
   storefront.listen(0, "127.0.0.1");
-  await once(storefront, "listening");
+  metricsServer.listen(0, "127.0.0.1");
+  await Promise.all([once(storefront, "listening"), once(metricsServer, "listening")]);
   const sAddr = storefront.address();
+  const mAddr = metricsServer.address();
   assert.ok(sAddr && typeof sAddr !== "string");
+  assert.ok(mAddr && typeof mAddr !== "string");
   const base = `http://127.0.0.1:${sAddr.port}`;
+  const metricsBase = `http://127.0.0.1:${mAddr.port}`;
 
   try {
     const home = await fetch(`${base}/`);
@@ -77,7 +84,39 @@ test("storefront serves HTML /, /healthz, /v1/storefront/status, and POST /order
     assert.equal(ok.status, 202);
     assert.equal(((await ok.json()) as { orderId: string }).orderId, "ord-test-1");
     assert.deepEqual(received, [{ sku: "demo-widget-1", quantity: 2 }]);
+
+    // Main app port must not expose /metrics, and raw paths must never leak into labels.
+    const appMetrics = await fetch(`${base}/metrics`);
+    assert.equal(appMetrics.status, 404);
+    const unknown = await fetch(`${base}/customers/cust-42/ord-test-1`);
+    assert.equal(unknown.status, 404);
+
+    const scrape = await fetch(`${metricsBase}/metrics`);
+    assert.equal(scrape.status, 200);
+    assert.match(scrape.headers.get("content-type") ?? "", /text\/plain/u);
+    const body = await scrape.text();
+    assert.match(body, /shop_build_info\{service="storefront",release="sha-test123"\} 1/u);
+    assert.match(
+      body,
+      /shop_http_requests_total\{service="storefront",method="POST",route="\/orders",status_class="2xx"\} 1/u,
+    );
+    assert.match(
+      body,
+      /shop_http_requests_total\{service="storefront",method="POST",route="\/orders",status_class="4xx"\} 2/u,
+    );
+    assert.match(
+      body,
+      /shop_http_requests_total\{service="storefront",method="GET",route="unmatched",status_class="4xx"\} 2/u,
+    );
+    assert.match(
+      body,
+      /shop_http_request_duration_seconds_bucket\{service="storefront",route="\/orders",le="\+Inf"\} 3/u,
+    );
+    assert.match(body, /shop_http_request_duration_seconds_sum\{service="storefront",route="\/orders"\}/u);
+    assert.match(body, /shop_http_request_duration_seconds_count\{service="storefront",route="\/orders"\} 3/u);
+    assert.doesNotMatch(body, /cust-42|ord-test-1|demo-widget-1/u);
   } finally {
+    metricsServer.close();
     storefront.close();
     fakeCheckout.close();
   }
