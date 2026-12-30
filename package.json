@@ -8,8 +8,8 @@
     "node": ">=26"
   },
   "dependencies": {
-    "pino": "^9",
-    "zod": "^3"
+    "pino": "^10",
+    "zod": "^4"
   },
   "scripts": {
     "start": "node src/server.ts",
