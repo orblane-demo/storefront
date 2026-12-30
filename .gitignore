@@ -1,0 +1,4 @@
+node_modules/
+*.tgz
+*.spdx.json
+.DS_Store

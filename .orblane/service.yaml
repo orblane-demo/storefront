@@ -1,0 +1,25 @@
+apiVersion: orblane.dev/v1
+kind: service
+id: service:storefront
+name: storefront
+owner: group:storefront
+attributes:
+  lifecycle: production
+  tier: "1"
+  language: typescript
+  runtime: node-26
+  namespace: shop-live
+  exposure: private
+  heartbeat_interval_s: 86400
+relations:
+  - type: DEPENDS_ON
+    to: service:checkout-api
+  - type: PART_OF
+    to: system:brightwave-shop
+---
+apiVersion: orblane.dev/v1
+kind: repository
+attributes:
+  environments:
+    production:
+      repository: orblane-demo/shop-deploy

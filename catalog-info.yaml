@@ -1,0 +1,14 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: storefront
+  title: Brightwave Storefront
+  description: Web storefront serving status and forwarding orders to checkout-api.
+  tags:
+    - typescript
+    - node
+    - shop
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/storefront
