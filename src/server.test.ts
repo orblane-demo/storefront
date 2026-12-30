@@ -121,3 +121,21 @@ test("storefront serves HTML /, /healthz, /v1/storefront/status, POST /orders, a
     fakeCheckout.close();
   }
 });
+
+test("an address that is no valid URL gets 404 and the server keeps answering", async () => {
+  for (const server of [createStorefrontServer(), createMetricsServer(new MetricsRegistry("storefront"))]) {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as { port: number };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const status = await new Promise((resolve, reject) => {
+        http.get({ host: "127.0.0.1", port, path: "//" }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error", reject);
+      });
+      assert.equal(status, 404);
+    }
+    server.close();
+  }
+});

@@ -107,9 +107,14 @@ export class MetricsRegistry {
   }
 }
 
+/** The path without its query. A URL parser throws on an address such as `//`. */
+export function pathOf(url: string | undefined): string {
+  return (url ?? "/").split("?", 1)[0];
+}
+
 export function createMetricsServer(registry: MetricsRegistry): http.Server {
   return http.createServer((req, res) => {
-    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    const pathname = pathOf(req.url);
     if (req.method === "GET" && pathname === "/metrics") {
       res.writeHead(200, { "content-type": "text/plain; version=0.0.4; charset=utf-8" });
       res.end(registry.render());

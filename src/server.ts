@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pino from "pino";
 import { z } from "zod";
-import { createMetricsServer, MetricsRegistry } from "./metrics.ts";
+import { createMetricsServer, MetricsRegistry, pathOf } from "./metrics.ts";
 
 const defaultCheckoutUrl =
   process.env.CHECKOUT_API_URL ?? "http://checkout-api.shop-live.svc.cluster.local:8081";
@@ -72,7 +72,7 @@ export function createStorefrontServer(
 
   return http.createServer(async (req, res) => {
     const started = performance.now();
-    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    const pathname = pathOf(req.url);
     const route = matchRoute(req.method, pathname);
     res.on("finish", () => {
       metrics.observe(req.method, route, res.statusCode, (performance.now() - started) / 1000);
