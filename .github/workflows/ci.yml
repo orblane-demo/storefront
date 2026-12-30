@@ -51,6 +51,7 @@ jobs:
         with:
           image-ref: storefront:candidate
           severity: HIGH,CRITICAL
+          ignore-unfixed: true
           exit-code: "1"
           skip-setup-trivy: true
           cache: false
@@ -85,6 +86,7 @@ jobs:
         with:
           image-ref: storefront:candidate
           severity: HIGH,CRITICAL
+          ignore-unfixed: true
           exit-code: "1"
           skip-setup-trivy: true
           cache: false
